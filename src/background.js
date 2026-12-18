@@ -1,5 +1,4 @@
-const state = {};
-let currentTab;
+import { readRemoteMetadata } from "./remote-image";
 
 function reverseImageSearchGoogle(info, tab) {
   chrome.tabs.create({
@@ -22,12 +21,17 @@ function reverseImageSearchAll(info, tab) {
   reverseImageSearchGoogle(info, tab);
 }
 
-function showNotificationOnIcon(count) {
+/**
+ * Show the count on the icon of one tab. Chrome removes it when the tab
+ * navigates to another page.
+ */
+function showNotificationOnIcon(tabId, count) {
   let text = count > 0 ? String(count) : "";
   if (count > 9) text = "9+";
 
-  chrome.action.setBadgeBackgroundColor({ color: "#00acce" }, () => {
-    chrome.action.setBadgeText({ text: text });
+  chrome.action.setBadgeBackgroundColor({ color: "#7a3a75" });
+  chrome.action.setBadgeText({ tabId, text }, () => {
+    void chrome.runtime.lastError; // the tab may have been closed
   });
 }
 
@@ -50,26 +54,15 @@ function onClicked(info, tab) {
   }
 }
 
-function onActivated(activeInfo) {
-  const tabCount = state[activeInfo.tabId] || 0;
-  // console.log("change tab", activeInfo.tabId);
-  // console.log("state", state);
-  // console.log("new count", tabCount);
-  showNotificationOnIcon(tabCount);
-  return true;
-}
-
 function onMessage(request, sender, sendResponse) {
-  // console.log(
-  //   sender.tab
-  //     ? "from a content script:" + sender.tab.url
-  //     : "from the extension"
-  // );
+  if (request.command === "readMetadata") {
+    readRemoteMetadata(request.url)
+      .catch(() => null)
+      .then(sendResponse);
+    return true; // the response is sent later
+  }
 
-  state[sender.tab.id] = request.count;
-
-  showNotificationOnIcon(request.count);
-  sendResponse(request.count);
+  showNotificationOnIcon(sender.tab.id, request.count);
 }
 
 function onInstalled() {
@@ -87,4 +80,3 @@ function onInstalled() {
 chrome.runtime.onInstalled.addListener(onInstalled);
 chrome.runtime.onMessage.addListener(onMessage);
 chrome.contextMenus.onClicked.addListener(onClicked);
-chrome.tabs.onActivated.addListener(onActivated);

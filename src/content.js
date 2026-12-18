@@ -1,203 +1,89 @@
 import { decodeMetadata } from "./metadata";
 
-class EventEmitter {
-  constructor() {
-    this.callbacks = {};
-  }
+// Images with EXIF found in this page, by URL
+const images = new Map();
 
-  on(event, cb) {
-    if (!this.callbacks[event]) this.callbacks[event] = [];
-    this.callbacks[event].push(cb);
-  }
-
-  emit(event, data) {
-    let cbs = this.callbacks[event];
-    if (cbs) {
-      cbs.forEach((cb) => cb(data));
-    }
-  }
-}
-const target = new EventEmitter();
-
-// The body node will be observed for mutations
-const body = document.getElementsByTagName("body")[0];
-
-let images = [];
-
-// Options for the observer (which mutations to observe)
-const config = { attributes: true, childList: true, subtree: true };
-
-// Create an observer instance linked to the callback export function
-const observer = new MutationObserver(mutationCallback);
+// Check of each image URL, so that an image is not downloaded for every scan
+const checks = new Map();
 
 /**
- * Callback export function to execute when mutations are observed
+ * Check an image that has finished loading
  */
-export function mutationCallback(mutationsList, observer) {
-  let shouldCheck = false;
+export async function checkImage(image) {
+  const isTrackingPixel = image.naturalWidth === 1 && image.naturalHeight === 1;
+  if (!image.complete || isTrackingPixel) return;
 
-  for (let mutation of mutationsList) {
-    if (mutation.type === "childList") {
-      var newElement = mutation.target;
-      var newImages = newElement.getElementsByTagName("img");
-      if (newImages.length > 0) {
-        shouldCheck = true;
-        break;
+  // With a srcset the browser displays currentSrc, often a resized copy without
+  // EXIF, while src is the original. So src goes first.
+  const { src, currentSrc } = image;
+  if (src && (await checkUrl(src))) return;
+  if (currentSrc && currentSrc !== src) await checkUrl(currentSrc);
+}
+
+/**
+ * @returns a promise of whether the image has EXIF
+ */
+function checkUrl(url) {
+  if (!checks.has(url)) {
+    const check = readMetadata(url).then((metadata) => {
+      // ignore an older check if the image was checked again meanwhile
+      if (metadata && checks.get(url) === check) {
+        images.set(url, { url, metadata });
+        updateIconNotification();
       }
-    } else if (mutation.type === "attributes") {
-      if (
-        mutation.target.tagName === "IMG" &&
-        mutation.attributeName === "src"
-      ) {
-        checkImage(mutation.target).then(addImage);
-      }
-    }
+      return Boolean(metadata);
+    });
+    checks.set(url, check);
   }
+  return checks.get(url);
+}
 
-  if (shouldCheck) {
-    scanImages();
-    shouldCheck = false;
+/**
+ * @returns the metadata, or null without EXIF or if the image can't be read
+ */
+async function readMetadata(url) {
+  try {
+    const response = await fetch(url).catch(() => null);
+    if (response) {
+      if (!response.ok) return null;
+      const metadata = EXIF.readFromBinaryFile(await response.arrayBuffer());
+      return metadata && !isEmpty(metadata) ? decodeMetadata(metadata) : null;
+    }
+
+    // Other sites have to allow the page to read their images. If they don't,
+    // the background can, but has to download the image again.
+    if (new URL(url).origin === document.location.origin) return null;
+    return await chrome.runtime.sendMessage({ command: "readMetadata", url });
+  } catch (e) {
+    return null; // e.g. a corrupt file
   }
 }
 
 /**
- * Add image to image urls array
+ * Check the images inside a node, or the node itself
  */
-export function addImage(image) {
-  images.push(image);
-  updateIconNotification();
+export function scanImages(node = document) {
+  if (node.nodeName === "IMG") checkImage(node);
+  else if (node.querySelectorAll) {
+    node.querySelectorAll("img").forEach(checkImage);
+  }
 }
 
 /**
- * Removes duplicate urls from images array
- * @returns
+ * Check all images again, except those already found to have EXIF
  */
-export function removeDuplicateImages() {
-  const urls = [];
-
-  return images.filter((i) => {
-    if (urls.indexOf(i.url) == -1) {
-      urls.push(i.url);
-      return i;
-    }
-  });
+export function rescanImages() {
+  for (const url of checks.keys()) {
+    if (!images.has(url)) checks.delete(url);
+  }
+  scanImages();
 }
 
 /**
  * Send message to background to update notification count
  */
 export function updateIconNotification() {
-  let count = removeDuplicateImages().length;
-  chrome.runtime.sendMessage({ count: String(count) }, function (response) {
-    // console.log("response from background:", response);
-  });
-}
-
-/**
- * Event that fires when all images are loaded
- */
-export function eventImagesLoaded() {
-  return Promise.all(
-    Array.from(document.images)
-      .filter((img) => !img.complete)
-      .map(
-        (img) =>
-          new Promise((resolve) => {
-            img.onload = img.onerror = resolve;
-          })
-      )
-  );
-}
-
-/**
- * Handle html image nodes
- */
-export function scanImages() {
-  const nodes = document.getElementsByTagName("img");
-  if (
-    NodeList.prototype.isPrototypeOf(nodes) ||
-    HTMLCollection.prototype.isPrototypeOf(nodes)
-  ) {
-    for (let image of nodes) {
-      target.emit("image-found", { node: image });
-    }
-  } else if (HTMLElement.prototype.isPrototypeOf(nodes)) {
-    target.emit("image-found", { node: nodes });
-  }
-}
-
-export function checkImages(nodes) {
-  return new Promise((resolve, reject) => {
-    // console.log("checking nodes", nodes.length);
-    if (
-      NodeList.prototype.isPrototypeOf(nodes) ||
-      HTMLCollection.prototype.isPrototypeOf(nodes)
-    ) {
-      // console.log("checking nodes", nodes.length);
-      for (let image of nodes) {
-        // extractAndShowExifData(image);
-        // console.log(image.alt, image.src);
-        // if (image.src == 'https://s.nbst.gr/files/1/2019/07/2170889-353x221.jpg') {
-        //   console.log('GIANNAKOPOULOS');
-        // }
-        checkImage(image).then(resolve);
-
-        // loading(image)
-      }
-    } else if (HTMLElement.prototype.isPrototypeOf(nodes)) {
-      checkImage(nodes).then(resolve);
-    }
-  });
-}
-
-export function checkImage(image) {
-  return new Promise((resolve, reject) => {
-    if (!image.complete) {
-      image.addEventListener("load", function () {
-        // extractAndShowExifData(this);
-      });
-    } else {
-      extractExifData(image).then(resolve);
-    }
-  });
-}
-
-export function extractExifData(image) {
-  // check image if not already has exif
-  // if (!image.classList.contains('exif_metadata')) {
-  return new Promise((resolve, reject) => {
-    try {
-      EXIF.getData(
-        image,
-        function () {
-          var metadata = EXIF.getAllTags(image);
-
-          if (!isEmpty(metadata)) {
-            //NOTE: this css is for testing
-            image.classList.add("exif_metadata");
-
-            if (hasGPSMetadata(metadata)) {
-              //NOTE: this css is for testing
-              image.classList.add("gps_metadata");
-            }
-
-            resolve({ url: image.src, metadata: decodeMetadata(metadata) });
-          } else {
-            image.classList.add("no_exif_metadata");
-          }
-        },
-        function (err) {
-          // console.warn("Exif get data error:", err);
-          reject(err);
-        }
-      );
-    } catch (e) {
-      // console.warn("Exif get data error:", e);
-      reject(e);
-    }
-  });
-
-  // }
+  chrome.runtime.sendMessage({ count: String(images.size) });
 }
 
 export function hasGPSMetadata(metadata) {
@@ -240,53 +126,40 @@ export function isEmpty(obj) {
 /**
  * Get requests for images from popup
  */
-chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
-  // console.log("got message from popup", request, sender);
-  scanImages();
-  sendResponse(images);
+export function onMessage(request, sender, sendResponse) {
+  if (request.command === "rescan") {
+    rescanImages();
+  } else {
+    scanImages();
+  }
+  sendResponse([...images.values()]);
+}
 
-  // Note: Returning true is required here!
-  //  ref: http://stackoverflow.com/questions/20077487/chrome-extension-message-passing-response-not-sent
-  return true;
+export function onLoad(event) {
+  if (event.target.nodeName === "IMG") checkImage(event.target);
+}
+
+export function onMutation(mutations) {
+  for (const { addedNodes } of mutations) addedNodes.forEach(scanImages);
+}
+
+chrome.runtime.onMessage.addListener(onMessage);
+
+// Fires for every image as it loads: while scrolling, when added by the page,
+// or when its src changes. Load events don't bubble, so capture them.
+document.addEventListener("load", onLoad, true);
+
+// Images that had already loaded when the page added them
+new MutationObserver(onMutation).observe(document.documentElement, {
+  childList: true,
+  subtree: true,
 });
 
-/**
- * Check images when they enter veiwport
- */
-document.getElementsByTagName("body")[0].addEventListener("load", function () {
-  enterView({
-    selector: "img",
-    enter: function (el) {
-      // console.log("IMAGE ENTERED");
-      checkImage(el).then(addImage);
-    },
-    exit: function (el) {
-      // console.log("IMAGE LEFT");
-    },
-  });
-
-  /**
-   * When image with found, check for EXIF and extract, notify background
-   */
-
-  /**
-   * After all images are loaded, update notification count
-   */
-  eventImagesLoaded().then(() => {
-    updateIconNotification();
-  });
+// Going back to a page can restore it without running this script again, but
+// the count on the icon is gone by then
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) updateIconNotification();
 });
 
-target.on("image-found", (event) => {
-  // console.log("event", event);
-  checkImage(event.node).then((image) => {
-    images.push(image);
-    images = removeDuplicateImages();
-    updateIconNotification();
-  });
-});
-
-/**
- * observe body for changes (api calls, lazy load)
- */
-observer.observe(body, config);
+// Images that loaded before this script
+scanImages();

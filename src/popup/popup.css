@@ -176,6 +176,7 @@ dt {
 
 dd {
   margin: 0;
+  white-space: pre-line; /* descriptions can have several lines */
   overflow-wrap: anywhere;
 }
 

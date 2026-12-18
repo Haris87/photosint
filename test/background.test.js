@@ -28,6 +28,27 @@ describe("background.js ", () => {
     });
   });
 
+  describe("badge ", () => {
+    it("should show the count only on the tab that sent it", () => {
+      const badges = [];
+      chrome.action = {
+        setBadgeBackgroundColor() {},
+        setBadgeText: ({ tabId, text }) => badges.push([tabId, text]),
+      };
+
+      chrome.runtime.onMessage.dispatch({ count: "3" }, { tab: { id: 1 } });
+      chrome.runtime.onMessage.dispatch({ count: "12" }, { tab: { id: 2 } });
+      chrome.runtime.onMessage.dispatch({ count: "0" }, { tab: { id: 1 } });
+      delete chrome.action;
+
+      expect(badges).to.deep.equal([
+        [1, "3"],
+        [2, "9+"],
+        [1, ""],
+      ]);
+    });
+  });
+
   after(() => {
     chrome.flush();
     delete global.chrome;

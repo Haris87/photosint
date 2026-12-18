@@ -176,6 +176,19 @@ describe("popup.js ", () => {
     });
   });
 
+  describe("unavailable page ", () => {
+    it("should explain that the page can't be checked", () => {
+      chrome.tabs.query.yields([{ id: 7 }]);
+      chrome.tabs.sendMessage.yields(undefined);
+      chrome.runtime.lastError = { message: "Receiving end does not exist." };
+      popup.onScan();
+      delete chrome.runtime.lastError;
+      expect(document.getElementById("empty").textContent).to.include(
+        "This page can't be checked"
+      );
+    });
+  });
+
   describe("appendCard ", () => {
     it("should add the card to the page", () => {
       const url = "https://www.google.com/test/route?test=param";
@@ -218,8 +231,11 @@ describe("popup.js ", () => {
 
   describe("watcher ", () => {
     it("should scan immediately and then every 2 seconds", () => {
+      chrome.tabs.query.yields([{ id: 7 }]);
       popup.watcher();
-      expect(chrome.tabs.query.calledOnce).to.be.true;
+      expect(chrome.tabs.sendMessage.args.map((args) => args[1])).to.deep.equal([
+        { command: "rescan" },
+      ]);
       expect(intervals).to.deep.equal([{ callback: popup.onScan, ms: 2000 }]);
     });
   });

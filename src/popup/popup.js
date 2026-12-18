@@ -176,18 +176,24 @@ export function appendCard(url, exif) {
   addMap(url, exif);
 }
 
-export function onScan() {
-  const request = { command: "fetchImages" };
+export function onScan(command = "fetchImages") {
+  const request = { command };
 
   // Send message to content script (dom-watcher):
   chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
     chrome.tabs.sendMessage(tabs[0].id, request, function (images) {
-      // Reading lastError marks it as handled: pages like chrome:// have no
-      // content script to answer
-      void chrome.runtime.lastError;
+      // No content script: a page like chrome://, or one that was opened before
+      // the extension was installed or updated
+      if (chrome.runtime.lastError) showUnavailable();
       appendImages(images);
     });
   });
+}
+
+function showUnavailable() {
+  document.querySelector("#empty h2").textContent = "This page can't be checked";
+  document.querySelector("#empty p").textContent =
+    "Reload the page and try again. Browser pages and the Chrome Web Store are not supported.";
 }
 
 export function appendImages(_images) {
@@ -217,11 +223,12 @@ export function updateCount() {
 }
 
 /**
- * Check for updates every 2 seconds
+ * Runs every time the popup opens: check the page again, then look for updates
+ * every 2 seconds
  */
 //TODO: find more effective alternative
 export function watcher() {
-  onScan();
+  onScan("rescan");
   setInterval(onScan, 2000);
 }
 watcher();

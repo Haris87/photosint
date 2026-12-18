@@ -145,6 +145,15 @@
     0x0131: "Software",
     0x013b: "Artist",
     0x8298: "Copyright",
+    0x010d: "DocumentName",
+    0x013c: "HostComputer",
+
+    // set in the file properties of Windows
+    0x9c9b: "XPTitle",
+    0x9c9c: "XPComment",
+    0x9c9d: "XPAuthor",
+    0x9c9e: "XPKeywords",
+    0x9c9f: "XPSubject",
   });
 
   var GPSTags = (EXIF.GPSTags = {

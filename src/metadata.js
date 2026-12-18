@@ -11,12 +11,14 @@ const CANON_TAGS = {
   0x0096: { name: "InternalSerialNumber", read: readText },
 };
 
+// stored like UserComment: a character code followed by the text
+const CODED_TEXTS = ["UserComment", "GPSProcessingMethod", "GPSAreaInformation"];
+
 // size in bytes of each TIFF value type
 const TYPE_SIZES = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8 };
 
 /**
- * Replace the raw bytes of UserComment and MakerNote with readable values, and
- * remove blank fields
+ * Decode all texts and the MakerNote, and remove blank fields
  */
 export function decodeMetadata(metadata) {
   const decoded = {};
@@ -24,8 +26,13 @@ export function decodeMetadata(metadata) {
   for (const key in metadata) {
     const value = metadata[key];
 
-    if (key === "UserComment" && Array.isArray(value)) {
+    if (CODED_TEXTS.includes(key) && Array.isArray(value)) {
       decoded[key] = decodeUserComment(value);
+    } else if (key.startsWith("XP") && Array.isArray(value)) {
+      const bytes = Uint8Array.from(value);
+      const text = new TextDecoder("utf-16le").decode(bytes);
+      const trimmed = text.replace(/\0/g, "").trim();
+      if (trimmed) decoded[key] = trimmed;
     } else if (key === "MakerNote" && Array.isArray(value)) {
       const tags = decodeMakerNote(value, metadata.Make);
       if (Object.keys(tags).length > 0) {
@@ -35,7 +42,7 @@ export function decodeMetadata(metadata) {
       }
     } else if (typeof value === "string") {
       // cameras pad text, or fill unused fields, with null bytes and spaces
-      const text = value.replace(/\0/g, "").trim();
+      const text = decodeByteString(value).replace(/\0/g, "").trim();
       if (text) decoded[key] = text;
     } else {
       decoded[key] = value;
@@ -138,6 +145,15 @@ function readUint32(bytes, littleEndian) {
 function readHex(bytes) {
   if (bytes.every((byte) => byte === 0)) return undefined;
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * exif.js turns every byte of a text into one character, which breaks all
+ * letters that take more than one byte in UTF-8
+ */
+function decodeByteString(value) {
+  const bytes = Uint8Array.from(value, (char) => char.charCodeAt(0));
+  return decodeText(bytes);
 }
 
 function decodeText(bytes) {

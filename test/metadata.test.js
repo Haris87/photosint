@@ -119,6 +119,35 @@ describe("metadata.js ", () => {
       });
     });
 
+    it("should decode UTF-8 text, or Windows-1252 if it is not UTF-8", () => {
+      // exif.js returns one character per byte
+      const asBytes = (text) => Buffer.from(text).toString("latin1");
+      const metadata = {
+        Artist: asBytes("ΓΙΑΝΝΗΣ"),
+        ImageDescription: asBytes("Κυριακή\nΑττική 📷"),
+        Copyright: "Andr\xe9",
+      };
+      expect(decodeMetadata(metadata)).to.deep.equal({
+        Artist: "ΓΙΑΝΝΗΣ",
+        ImageDescription: "Κυριακή\nΑττική 📷",
+        Copyright: "André",
+      });
+    });
+
+    it("should decode Windows and GPS texts", () => {
+      const metadata = {
+        XPTitle: [...Buffer.from("Εκλογές\0", "utf16le")],
+        XPComment: [0, 0],
+        GPSProcessingMethod: comment("ASCII", Buffer.from("GPS\0")),
+        GPSAreaInformation: comment("UNICODE", Buffer.from("Αθήνα", "utf16le")),
+      };
+      expect(decodeMetadata(metadata)).to.deep.equal({
+        XPTitle: "Εκλογές",
+        GPSProcessingMethod: "GPS",
+        GPSAreaInformation: "Αθήνα",
+      });
+    });
+
     it("should summarize other MakerNotes and keep the rest", () => {
       const metadata = { Make: "NIKON", MakerNote: [1, 2, 3], FNumber: 4.5 };
       expect(decodeMetadata(metadata)).to.deep.equal({
