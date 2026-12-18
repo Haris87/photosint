@@ -31,7 +31,7 @@ const leaflet = {
     },
   }),
   tileLayer: () => ({ addTo() {} }),
-  marker: (position) => ({
+  circleMarker: (position) => ({
     addTo() {
       markers.push(position);
     },
@@ -77,6 +77,12 @@ describe("popup.js ", () => {
       expect(maps).to.be.empty;
     });
 
+    it("should ignore incomplete GPS data", () => {
+      popup.addMap("imgurl", { GPSLongitude: [23, 45, 0] });
+      popup.addMap("imgurl", { ...gpsExif, GPSLatitude: [null, 0 / 0, 0] });
+      expect(maps).to.be.empty;
+    });
+
     it("should show a map with a marker at the GPS position", () => {
       const card = popup.createCardNode("imgurl", gpsExif);
       document.getElementById("images").appendChild(card);
@@ -84,7 +90,7 @@ describe("popup.js ", () => {
       popup.addMap("imgurl", gpsExif);
 
       expect(maps).to.deep.equal([
-        { id: `map-${btoa("imgurl")}`, center: [-37.5, 23.75], zoom: 7 },
+        { id: `map-${btoa("imgurl")}`, center: [-37.5, 23.75], zoom: 13 },
       ]);
       expect(markers).to.deep.equal([[-37.5, 23.75]]);
       expect(card.querySelector(".map").style.display).to.equal("block");
@@ -94,21 +100,24 @@ describe("popup.js ", () => {
   describe("createCardNode ", () => {
     it("should create a card with the image and its metadata", () => {
       const url = "https://www.google.com/test/test.jpg";
-      const card = popup.createCardNode(url, { Make: "Canon" });
-      const cells = Array.from(card.querySelectorAll("td")).map(
-        (td) => td.textContent
-      );
+      const card = popup.createCardNode(url, { Make: "Canon", Orientation: 1 });
+      const texts = (selector) =>
+        Array.from(card.querySelectorAll(selector), (e) => e.textContent);
 
       expect(card.id).to.equal(btoa(url));
       expect(card.querySelector("img").src).to.equal(url);
-      expect(cells).to.deep.equal([
-        "Domain",
-        "www.google.com",
-        "Filename",
+      expect(texts(".filename, .domain")).to.deep.equal([
         "test.jpg",
-        "Make",
-        '"Canon"',
+        "www.google.com",
       ]);
+      expect(texts(".highlights > *")).to.deep.equal(["Camera", "Canon"]);
+      expect(texts(".fields > *")).to.deep.equal([
+        "Make",
+        "Canon",
+        "Orientation",
+        "1",
+      ]);
+      expect(card.querySelector(".badge")).to.equal(null);
     });
 
     it("should show HTML in metadata and URLs as text", () => {
@@ -118,7 +127,7 @@ describe("popup.js ", () => {
 
       expect(card.querySelectorAll("img")).to.have.lengthOf(1);
       expect(card.querySelector("b")).to.equal(null);
-      expect(card.textContent).to.include(JSON.stringify(html));
+      expect(card.textContent).to.include(html);
     });
   });
 
@@ -189,6 +198,7 @@ describe("popup.js ", () => {
 
       expect(document.querySelectorAll(".card")).to.have.lengthOf(2);
       expect(Number(count.innerHTML)).to.equal(initial + 2);
+      expect(document.getElementById("empty").hidden).to.be.true;
     });
 
     it("should ignore a missing response", () => {

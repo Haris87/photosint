@@ -107,6 +107,18 @@ describe("metadata.js ", () => {
       }
     });
 
+    it("should remove blank fields and padding", () => {
+      const metadata = {
+        OffsetTime: "\0\0\0\0\0\0",
+        OffsetTimeDigitized: "+00:00",
+        Artist: "Someone  \0",
+      };
+      expect(decodeMetadata(metadata)).to.deep.equal({
+        OffsetTimeDigitized: "+00:00",
+        Artist: "Someone",
+      });
+    });
+
     it("should summarize other MakerNotes and keep the rest", () => {
       const metadata = { Make: "NIKON", MakerNote: [1, 2, 3], FNumber: 4.5 };
       expect(decodeMetadata(metadata)).to.deep.equal({

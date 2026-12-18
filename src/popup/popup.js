@@ -1,80 +1,138 @@
-const urls = [];
+import { getAllFields, getHighlights } from "./format";
 
-export function escapeHtml(value) {
-  return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+const urls = [];
+let locations = 0;
+
+/**
+ * Create an element. Children are added as text, never parsed as HTML, because
+ * metadata and URLs come from untrusted pages.
+ */
+function createElement(tag, attributes = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const name in attributes) {
+    element.setAttribute(name, attributes[name]);
+  }
+  element.append(...children);
+  return element;
+}
+
+function createLink(href, className, text) {
+  const attributes = { href, target: "_blank", rel: "noreferrer" };
+  return createElement("a", { ...attributes, class: className }, text);
+}
+
+function createFields(fields, className) {
+  const list = createElement("dl", { class: className });
+  for (const [label, value] of fields) {
+    list.append(
+      createElement("dt", {}, label),
+      createElement("dd", {}, value)
+    );
+  }
+  return list;
+}
+
+function createCopyButton(exif) {
+  const button = createElement("button", { type: "button" }, "Copy metadata");
+  button.addEventListener("click", () => {
+    navigator.clipboard
+      .writeText(JSON.stringify(exif, null, 2))
+      .then(() => "Copied")
+      .catch(() => "Copy failed")
+      .then((result) => {
+        button.textContent = result;
+        setTimeout(() => (button.textContent = "Copy metadata"), 1500);
+      });
+  });
+  return button;
 }
 
 export function createCardNode(imgUrl, exif) {
-  const div = document.createElement("DIV");
-  const filename = escapeHtml(getFilename(imgUrl));
-  const domain = escapeHtml(getDomain(imgUrl));
+  const coordinates = getCoordinates(exif);
+  const filename = getFilename(imgUrl) || "Untitled image";
+  const highlights = getHighlights(exif, coordinates);
+  const fields = getAllFields(exif);
 
-  let card = `<div class="card mb-3" id="${btoa(
-    imgUrl
-  )}" style="max-width: 540px;">
-    <div class="row g-0">
-        <div class="col-md-4">
-        <img src="${escapeHtml(imgUrl)}" class="img-fluid rounded mx-auto d-block" alt="..."/>
-        </div>
-        <div class="col-md-8">
-        <div class="card-body">
-          <div>
-            <table class="table table-striped" cellspacing="10">
-              <tr><td class="key">Domain</td><td>${domain}</td></tr>
-              <tr><td class="key">Filename</td><td>${filename}</td></tr>`;
-  for (const key in exif) {
-    card += `<tr><td class="key">${escapeHtml(key)}</td><td>${escapeHtml(
-      JSON.stringify(exif[key])
-    )}</td></tr>`;
+  const thumbnail = createLink(imgUrl, "thumbnail", "");
+  const image = createElement("img", { src: imgUrl, alt: "" });
+  image.addEventListener("error", () => image.remove());
+  thumbnail.setAttribute("aria-label", `Open ${filename}`);
+  thumbnail.append(image);
+
+  const title = createElement(
+    "div",
+    { class: "title" },
+    createLink(imgUrl, "filename", filename),
+    createElement("div", { class: "domain" }, getDomain(imgUrl))
+  );
+  title.firstChild.setAttribute("title", filename);
+  if (coordinates) {
+    title.append(createElement("span", { class: "badge" }, "Has location"));
   }
-  card += `</table><div class="map" id="map-${getImageId(
-    imgUrl
-  )}"></div></div></div></div></div></div>`;
 
-  div.innerHTML = card;
-  return div.firstChild;
+  const actions = createElement("div", { class: "actions" });
+  if (coordinates) {
+    const [lat, long] = coordinates;
+    actions.append(
+      createLink(
+        `https://www.openstreetmap.org/?mlat=${lat}&mlon=${long}#map=16/${lat}/${long}`,
+        "button",
+        "Open map"
+      )
+    );
+  }
+  actions.append(createCopyButton(exif));
+
+  return createElement(
+    "article",
+    { class: "card", id: getImageId(imgUrl) },
+    createElement("header", {}, thumbnail, title),
+    createFields(highlights, "highlights"),
+    createElement("div", { class: "map", id: `map-${getImageId(imgUrl)}` }),
+    createElement(
+      "details",
+      {},
+      createElement("summary", {}, `All metadata (${fields.length})`),
+      createFields(fields, "fields")
+    ),
+    actions
+  );
+}
+
+/**
+ * @returns [latitude, longitude] in decimal degrees, or null
+ */
+export function getCoordinates(exif) {
+  const { GPSLatitude, GPSLongitude } = exif;
+  if (!Array.isArray(GPSLatitude) || !Array.isArray(GPSLongitude)) return null;
+
+  const coordinates = [
+    convertDMSToDD(...GPSLatitude.slice(0, 3), exif.GPSLatitudeRef),
+    convertDMSToDD(...GPSLongitude.slice(0, 3), exif.GPSLongitudeRef),
+  ];
+  return coordinates.every(Number.isFinite) ? coordinates : null;
 }
 
 export function addMap(imgUrl, exif) {
-  if (exif["GPSLongitude"]) {
-    const lat = convertDMSToDD(
-      exif["GPSLatitude"][0],
-      exif["GPSLatitude"][1],
-      exif["GPSLatitude"][2],
-      exif["GPSLatitudeRef"]
-    );
-    const long = convertDMSToDD(
-      exif["GPSLongitude"][0],
-      exif["GPSLongitude"][1],
-      exif["GPSLongitude"][2],
-      exif["GPSLongitudeRef"]
-    );
-    // console.log("GPS", lat, long);
-    const mapElements = document.querySelectorAll(".map");
-    for (const mapElement of mapElements) {
-      const id = mapElement.attributes.getNamedItem("id").value;
+  const coordinates = getCoordinates(exif);
+  if (!coordinates) return;
 
-      if (id == "map-" + getImageId(imgUrl)) {
-        mapElement.style = "display: block;";
-        const mymap = L.map(id).setView([lat, long], 7);
-        L.tileLayer(
-          "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png?{foo}",
-          {
-            foo: "bar",
-            attribution:
-              '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-          }
-        ).addTo(mymap);
+  const id = `map-${getImageId(imgUrl)}`;
+  document.getElementById(id).style.display = "block";
 
-        const marker = L.marker([lat, long]).addTo(mymap);
-      }
-    }
-  }
+  const map = L.map(id, { scrollWheelZoom: false }).setView(coordinates, 13);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution:
+      '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',
+  }).addTo(map);
+  L.circleMarker(coordinates, {
+    radius: 8,
+    color: "#fff",
+    weight: 3,
+    fillColor: "#d6336c",
+    fillOpacity: 1,
+  }).addTo(map);
 }
 
 export function convertDMSToDD(degrees, minutes, seconds, direction) {
@@ -100,17 +158,11 @@ export function getDomain(url) {
 }
 
 export function getFilename(url) {
+  const last = url.split("/").pop().split("?")[0];
   try {
-    const parts = url.split("/");
-
-    if (parts.length > 0) {
-      const last = parts[parts.length - 1];
-      return last.split("?")[0];
-    } else {
-      return url;
-    }
+    return decodeURIComponent(last);
   } catch (e) {
-    console.warn(e);
+    return last;
   }
 }
 
@@ -125,13 +177,14 @@ export function appendCard(url, exif) {
 }
 
 export function onScan() {
-  // console.log("scaning...");
   const request = { command: "fetchImages" };
 
   // Send message to content script (dom-watcher):
   chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
     chrome.tabs.sendMessage(tabs[0].id, request, function (images) {
-      // console.log("popup got images:", images);
+      // Reading lastError marks it as handled: pages like chrome:// have no
+      // content script to answer
+      void chrome.runtime.lastError;
       appendImages(images);
     });
   });
@@ -143,23 +196,24 @@ export function appendImages(_images) {
       .filter((i) => {
         if (urls.indexOf(i.url) === -1) {
           urls.push(i.url);
-          console.log(
-            "array",
-            JSON.parse(JSON.stringify(urls)),
-            JSON.parse(JSON.stringify(_images))
-          );
           return i;
         }
       })
       .forEach((i) => {
         appendCard(i.url, i.metadata);
+        if (getCoordinates(i.metadata)) locations++;
         updateCount();
       });
   }
 }
 
 export function updateCount() {
-  document.getElementById("count").innerHTML = urls.length;
+  document.getElementById("count").textContent = urls.length;
+  document.getElementById("count-label").textContent =
+    urls.length === 1 ? "photo with EXIF" : "photos with EXIF";
+  document.getElementById("locations").textContent =
+    locations > 0 ? `${locations} with location` : "";
+  document.getElementById("empty").hidden = urls.length > 0;
 }
 
 /**

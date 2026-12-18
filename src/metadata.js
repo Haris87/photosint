@@ -15,7 +15,8 @@ const CANON_TAGS = {
 const TYPE_SIZES = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8 };
 
 /**
- * Replace the raw bytes of UserComment and MakerNote with readable values
+ * Replace the raw bytes of UserComment and MakerNote with readable values, and
+ * remove blank fields
  */
 export function decodeMetadata(metadata) {
   const decoded = {};
@@ -32,6 +33,10 @@ export function decodeMetadata(metadata) {
       } else {
         decoded[key] = `(${value.length} bytes, not decoded)`;
       }
+    } else if (typeof value === "string") {
+      // cameras pad text, or fill unused fields, with null bytes and spaces
+      const text = value.replace(/\0/g, "").trim();
+      if (text) decoded[key] = text;
     } else {
       decoded[key] = value;
     }
