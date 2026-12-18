@@ -1,7 +1,7 @@
 {
   "name": "PhotOSINT",
   "version": "0.9",
-  "description": "OSINT tool for images. Scans page for images with EXIF metadata, while browsing. Also has context menu options for images.",
+  "description": "Open source OSINT tool. Finds photos with EXIF metadata as you browse: date, camera, author, GPS location and more.",
   "manifest_version": 3,
   "background": {
     "service_worker": "background.js"
