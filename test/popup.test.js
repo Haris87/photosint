@@ -8,20 +8,55 @@ const chrome = require("sinon-chrome/extensions");
 const fs = require("fs");
 const html = fs.readFileSync("./src/popup/popup.html").toString();
 const { window } = new JSDOM(html);
+const realSetInterval = global.setInterval;
+
+const gpsExif = {
+  GPSLatitude: [37, 30, 0],
+  GPSLatitudeRef: "S",
+  GPSLongitude: [23, 45, 0],
+  GPSLongitudeRef: "E",
+};
+
 let popup;
+let intervals;
+let maps;
+let markers;
+
+// minimal stand-in for the Leaflet global
+const leaflet = {
+  map: (id) => ({
+    setView(center, zoom) {
+      maps.push({ id, center, zoom });
+      return this;
+    },
+  }),
+  tileLayer: () => ({ addTo() {} }),
+  marker: (position) => ({
+    addTo() {
+      markers.push(position);
+    },
+  }),
+};
 
 describe("popup.js ", () => {
   before(() => {
     global.chrome = chrome;
     global.window = window;
     global.document = window.document;
-    global.btoa = window.btoa;
-    global.setInterval = function (callback, num) {};
+    global.L = leaflet;
+    global.setInterval = (callback, ms) => {
+      intervals.push({ callback, ms });
+    };
+    intervals = [];
     popup = require("../src/popup/popup");
   });
 
   beforeEach(() => {
     chrome.flush();
+    intervals = [];
+    maps = [];
+    markers = [];
+    document.querySelectorAll(".card").forEach((card) => card.remove());
   });
 
   describe("getFilename ", () => {
@@ -29,23 +64,73 @@ describe("popup.js ", () => {
       const url = "https://www.google.com/test/test.jpg";
       expect(popup.getFilename(url)).to.equal("test.jpg");
     });
+
+    it("should drop the query string", () => {
+      const url = "https://www.google.com/test/test.jpg?size=large";
+      expect(popup.getFilename(url)).to.equal("test.jpg");
+    });
   });
 
   describe("addMap ", () => {
-    it("should throw", () => {
-      expect(popup.addMap("imgurl", {})).to.throw;
+    it("should not create a map without GPS data", () => {
+      popup.addMap("imgurl", {});
+      expect(maps).to.be.empty;
+    });
+
+    it("should show a map with a marker at the GPS position", () => {
+      const card = popup.createCardNode("imgurl", gpsExif);
+      document.getElementById("images").appendChild(card);
+
+      popup.addMap("imgurl", gpsExif);
+
+      expect(maps).to.deep.equal([
+        { id: `map-${btoa("imgurl")}`, center: [-37.5, 23.75], zoom: 7 },
+      ]);
+      expect(markers).to.deep.equal([[-37.5, 23.75]]);
+      expect(card.querySelector(".map").style.display).to.equal("block");
     });
   });
 
   describe("createCardNode ", () => {
-    it("should throw", () => {
-      expect(popup.createCardNode("imgurl", {})).to.throw;
+    it("should create a card with the image and its metadata", () => {
+      const url = "https://www.google.com/test/test.jpg";
+      const card = popup.createCardNode(url, { Make: "Canon" });
+      const cells = Array.from(card.querySelectorAll("td")).map(
+        (td) => td.textContent
+      );
+
+      expect(card.id).to.equal(btoa(url));
+      expect(card.querySelector("img").src).to.equal(url);
+      expect(cells).to.deep.equal([
+        "Domain",
+        "www.google.com",
+        "Filename",
+        "test.jpg",
+        "Make",
+        '"Canon"',
+      ]);
+    });
+
+    it("should show HTML in metadata and URLs as text", () => {
+      const html = '<img src="x" onerror="alert(1)">';
+      const url = `https://example.com/a.jpg#"><b>`;
+      const card = popup.createCardNode(url, { UserComment: html });
+
+      expect(card.querySelectorAll("img")).to.have.lengthOf(1);
+      expect(card.querySelector("b")).to.equal(null);
+      expect(card.textContent).to.include(JSON.stringify(html));
     });
   });
 
   describe("convertDMSToDD ", () => {
-    it("should convert degress to decimal", () => {
+    it("should convert degrees to decimal", () => {
       expect(popup.convertDMSToDD(33, 0, 0, "N")).to.equal(33);
+      expect(popup.convertDMSToDD(33, 30, 36, "E")).to.be.closeTo(33.51, 1e-9);
+    });
+
+    it("should be negative for south and west", () => {
+      expect(popup.convertDMSToDD(33, 30, 0, "S")).to.equal(-33.5);
+      expect(popup.convertDMSToDD(33, 30, 0, "W")).to.equal(-33.5);
     });
   });
 
@@ -58,47 +143,81 @@ describe("popup.js ", () => {
 
   describe("getImageId ", () => {
     it("should encode base64", () => {
-      const url = "https://www.google.com/test/route?test=param";
-      const base64 = btoa(url);
-      expect(popup.getImageId(url)).to.equal(base64);
+      expect(popup.getImageId("test")).to.equal("dGVzdA==");
     });
   });
 
   describe("onScan ", () => {
-    it("should not throw", () => {
-      expect(popup.onScan()).to.not.throw;
+    it("should request images from the active tab and show them", () => {
+      const url = "https://example.com/on-scan.jpg";
+      chrome.tabs.query.yields([{ id: 7 }]);
+      chrome.tabs.sendMessage.yields([{ url, metadata: {} }]);
+
+      popup.onScan();
+
+      expect(chrome.tabs.query.firstCall.args[0]).to.deep.equal({
+        active: true,
+        currentWindow: true,
+      });
+      expect(chrome.tabs.sendMessage.firstCall.args.slice(0, 2)).to.deep.equal([
+        7,
+        { command: "fetchImages" },
+      ]);
+      expect(document.getElementById(btoa(url))).to.not.equal(null);
     });
   });
 
   describe("appendCard ", () => {
-    it("should not throw", () => {
+    it("should add the card to the page", () => {
       const url = "https://www.google.com/test/route?test=param";
-      const base64 = btoa(url);
-      expect(popup.appendCard(url, {})).to.not.throw;
+      popup.appendCard(url, {});
+      const card = document.getElementById(btoa(url));
+      expect(card.parentNode.id).to.equal("images");
     });
   });
 
   describe("appendImages ", () => {
-    it("should not throw", () => {
-      const images = [];
-      expect(popup.appendImages(images)).to.not.throw;
+    it("should add one card per new URL and update the count", () => {
+      popup.updateCount();
+      const count = document.getElementById("count");
+      const initial = Number(count.innerHTML);
+      const a = { url: "https://example.com/append-a.jpg", metadata: {} };
+      const b = { url: "https://example.com/append-b.jpg", metadata: {} };
+
+      popup.appendImages([a, b, a]);
+      popup.appendImages([a]);
+
+      expect(document.querySelectorAll(".card")).to.have.lengthOf(2);
+      expect(Number(count.innerHTML)).to.equal(initial + 2);
+    });
+
+    it("should ignore a missing response", () => {
+      popup.appendImages(undefined);
+      expect(document.querySelectorAll(".card")).to.have.lengthOf(0);
     });
   });
 
   describe("updateCount ", () => {
-    it("should not throw", () => {
-      expect(popup.updateCount()).to.not.throw;
+    it("should replace the displayed count", () => {
+      const count = document.getElementById("count");
+      count.innerHTML = "stale";
+      popup.updateCount();
+      expect(count.innerHTML).to.match(/^\d+$/);
     });
   });
 
   describe("watcher ", () => {
-    it("should not throw", () => {
-      expect(popup.watcher()).to.not.throw;
+    it("should scan immediately and then every 2 seconds", () => {
+      popup.watcher();
+      expect(chrome.tabs.query.calledOnce).to.be.true;
+      expect(intervals).to.deep.equal([{ callback: popup.onScan, ms: 2000 }]);
     });
   });
 
   after(() => {
     chrome.flush();
+    global.setInterval = realSetInterval;
     delete global.chrome;
+    delete global.L;
   });
 });

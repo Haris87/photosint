@@ -1,3 +1,5 @@
+import { decodeMetadata } from "./metadata";
+
 class EventEmitter {
   constructor() {
     this.callbacks = {};
@@ -179,11 +181,7 @@ export function extractExifData(image) {
               image.classList.add("gps_metadata");
             }
 
-            // TODO: Convert to readable string
-            // if (metadata["UserComment"]) {
-            // }
-
-            resolve({ url: image.src, metadata: metadata });
+            resolve({ url: image.src, metadata: decodeMetadata(metadata) });
           } else {
             image.classList.add("no_exif_metadata");
           }

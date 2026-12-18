@@ -36,6 +36,24 @@
     0x927c: "MakerNote", // Any desired information written by the manufacturer
     0x9286: "UserComment", // Comments by user
 
+    // time zones of DateTime, DateTimeOriginal and DateTimeDigitized
+    0x9010: "OffsetTime",
+    0x9011: "OffsetTimeOriginal",
+    0x9012: "OffsetTimeDigitized",
+
+    // ISO details
+    0x8830: "SensitivityType",
+    0x8831: "StandardOutputSensitivity",
+    0x8832: "RecommendedExposureIndex",
+
+    // camera and lens identification
+    0xa430: "CameraOwnerName",
+    0xa431: "BodySerialNumber",
+    0xa432: "LensSpecification",
+    0xa433: "LensMake",
+    0xa434: "LensModel",
+    0xa435: "LensSerialNumber",
+
     // related file
     0xa004: "RelatedSoundFile", // Name of related sound file
 

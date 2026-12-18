@@ -1,16 +1,25 @@
 const urls = [];
 
+export function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export function createCardNode(imgUrl, exif) {
   const div = document.createElement("DIV");
-  const filename = getFilename(imgUrl);
-  const domain = getDomain(imgUrl);
+  const filename = escapeHtml(getFilename(imgUrl));
+  const domain = escapeHtml(getDomain(imgUrl));
 
   let card = `<div class="card mb-3" id="${btoa(
     imgUrl
   )}" style="max-width: 540px;">
     <div class="row g-0">
         <div class="col-md-4">
-        <img src="${imgUrl}" class="img-fluid rounded mx-auto d-block" alt="..."/>
+        <img src="${escapeHtml(imgUrl)}" class="img-fluid rounded mx-auto d-block" alt="..."/>
         </div>
         <div class="col-md-8">
         <div class="card-body">
@@ -19,8 +28,8 @@ export function createCardNode(imgUrl, exif) {
               <tr><td class="key">Domain</td><td>${domain}</td></tr>
               <tr><td class="key">Filename</td><td>${filename}</td></tr>`;
   for (const key in exif) {
-    card += `<tr><td class="key">${key || ""}</td><td>${JSON.stringify(
-      exif[key]
+    card += `<tr><td class="key">${escapeHtml(key)}</td><td>${escapeHtml(
+      JSON.stringify(exif[key])
     )}</td></tr>`;
   }
   card += `</table><div class="map" id="map-${getImageId(

@@ -15,7 +15,6 @@ describe("content.js ", () => {
     global.chrome = chrome;
     global.window = window;
     global.document = window.document;
-    global.btoa = window.btoa;
     global.MutationObserver = class {
       constructor(callback) {}
       disconnect() {}
@@ -31,6 +30,10 @@ describe("content.js ", () => {
   describe("isEmpty ", () => {
     it("should be true", () => {
       expect(content.isEmpty({})).to.be.true;
+    });
+
+    it("should be false when there is metadata", () => {
+      expect(content.isEmpty({ Make: "Canon" })).to.be.false;
     });
   });
 

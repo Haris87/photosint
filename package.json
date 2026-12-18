@@ -8,32 +8,26 @@
     "build": "webpack --config webpack.prod.js",
     "test": "mocha --timeout 15000 --require @babel/register",
     "test-with-coverage": "nyc npm run test",
-    "deploy": "CLIENT_ID=${CLIENT_ID} CLIENT_SECRET=${CLIENT_SECRET} REFRESH_TOKEN=${REFRESH_TOKEN} EXTENSION_ID=${EXTENSION_ID} node deploy.js"
+    "deploy": "CLIENT_ID=${CLIENT_ID} CLIENT_SECRET=${CLIENT_SECRET} REFRESH_TOKEN=${REFRESH_TOKEN} EXTENSION_ID=${EXTENSION_ID} PUBLISHER_ID=${PUBLISHER_ID} node deploy.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "dependencies": {
-    "exif-js": "^2.3.0"
-  },
   "devDependencies": {
-    "@babel/cli": "^7.14.5",
-    "@babel/core": "^7.14.6",
-    "@babel/plugin-transform-runtime": "^7.14.5",
-    "@babel/preset-env": "^7.14.7",
-    "@babel/register": "^7.14.5",
-    "chai": "^4.3.4",
-    "chrome-webstore-upload-cli": "^1.2.1",
-    "clean-webpack-plugin": "^4.0.0-alpha.0",
-    "copy-webpack-plugin": "^9.0.1",
-    "dotenv": "^10.0.0",
-    "html-webpack-plugin": "^5.3.2",
-    "jsdom": "^16.6.0",
-    "mocha": "^9.0.2",
-    "nyc": "^15.1.0",
+    "@babel/core": "^8.1.8",
+    "@babel/plugin-transform-runtime": "^8.1.6",
+    "@babel/preset-env": "^8.1.5",
+    "@babel/register": "^8.1.8",
+    "chai": "^6.3.0",
+    "chrome-webstore-upload": "^6.0.1",
+    "clean-webpack-plugin": "^4.0.0",
+    "copy-webpack-plugin": "^14.0.0",
+    "jsdom": "^31.3.0",
+    "mocha": "^12.0.3",
+    "nyc": "^18.0.0",
     "sinon-chrome": "^3.0.1",
-    "webpack": "^5.42.1",
-    "webpack-cli": "^4.7.2",
-    "zip-folder": "^1.0.0"
+    "webpack": "^5.114.0",
+    "webpack-cli": "^7.3.3",
+    "webpack-merge": "^6.0.1"
   }
 }
