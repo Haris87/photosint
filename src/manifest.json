@@ -1,12 +1,12 @@
 {
   "name": "PhotOSINT",
-  "version": "0.9",
+  "version": "0.9.1",
   "description": "Open source OSINT tool. Finds photos with EXIF metadata as you browse: date, camera, author, GPS location and more.",
   "manifest_version": 3,
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["tabs", "contextMenus"],
+  "permissions": ["contextMenus"],
   "host_permissions": ["https://*/*", "http://*/*"],
   "options_page": "",
   "content_scripts": [
