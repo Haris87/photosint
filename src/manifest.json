@@ -1,7 +1,7 @@
 {
-  "name": "PhotOSINT",
-  "version": "0.9.3",
-  "description": "Open source OSINT tool. Finds photos with EXIF metadata as you browse: date, camera, author, GPS location and more.",
+  "name": "PhotOSINT – EXIF Viewer & Reverse Image Search",
+  "version": "1.0.0",
+  "description": "View EXIF metadata of photos as you browse: GPS location, camera, date, author. Reverse image search with Google and Bing.",
   "manifest_version": 3,
   "background": {
     "service_worker": "background.js"
