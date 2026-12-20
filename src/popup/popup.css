@@ -188,8 +188,17 @@ dd {
 .map {
   display: none;
   height: 180px;
+  isolation: isolate; /* keep the Leaflet controls below the toolbar */
   margin-top: 12px;
   border-radius: 6px;
+}
+
+footer {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  padding: 0 12px 12px;
+  font-size: 12px;
 }
 
 details {
