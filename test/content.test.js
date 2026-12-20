@@ -20,6 +20,7 @@ describe("content.js ", () => {
       disconnect() {}
       observe(element, initObject) {}
     };
+    global.PerformanceObserver = global.MutationObserver;
     content = require("../src/content");
   });
 
@@ -166,6 +167,43 @@ describe("content.js ", () => {
       expect(downloads).to.not.include(resized);
     });
 
+    describe("CSS images ", () => {
+      const load = (entries, options) =>
+        content.onResources({ getEntries: () => entries }, {}, options);
+
+      it("should check images loaded by CSS, also on rescan", async () => {
+        const url = "https://example.com/background.jpg?w=1";
+        load([{ initiatorType: "css", name: url }]);
+        expect((await send("fetchImages")).map((i) => i.url)).to.not.include(url);
+
+        files[url] = { Make: "Canon" };
+        expect((await send("rescan")).map((i) => i.url)).to.include(url);
+      });
+
+      it("should ignore fonts and files not loaded by CSS", () => {
+        const font = "https://example.com/font.woff2?v=1";
+        const script = "https://example.com/script.js";
+        load([
+          { initiatorType: "css", name: font },
+          { initiatorType: "script", name: script },
+        ]);
+        expect(downloads).to.not.include.members([font]);
+        expect(downloads).to.not.include.members([script]);
+      });
+
+      it("should look for backgrounds if the browser dropped entries", () => {
+        const urls = ["one", "two"].map((n) => `https://example.com/${n}.jpg`);
+        const element = document.createElement("div");
+        element.style.backgroundImage = urls.map((u) => `url("${u}")`).join(", ");
+        document.body.appendChild(element);
+
+        load([], { droppedEntriesCount: 0 });
+        expect(downloads).to.not.include(urls[0]);
+        load([], { droppedEntriesCount: 5 });
+        expect(downloads).to.include.members(urls);
+      });
+    });
+
     it("should skip tracking pixels", () => {
       const image = addImageElement("https://example.com/pixel.gif");
       Object.defineProperty(image, "naturalWidth", { value: 1 });
@@ -177,6 +215,7 @@ describe("content.js ", () => {
 
   after(() => {
     delete global.EXIF;
+    delete global.PerformanceObserver;
     chrome.flush();
     delete global.chrome;
   });

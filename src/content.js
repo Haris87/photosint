@@ -6,6 +6,12 @@ const images = new Map();
 // Check of each image URL, so that an image is not downloaded for every scan
 const checks = new Map();
 
+// URLs of the CSS images (e.g. backgrounds) that this page has loaded
+const cssImages = new Set();
+
+// Files loaded by CSS that can't have EXIF: fonts, stylesheets and drawings
+const NOT_A_PHOTO = /\.(woff2?|ttf|otf|eot|css|svg|gif|ico|cur)$/i;
+
 /**
  * Check an image that has finished loading
  */
@@ -69,6 +75,37 @@ export function scanImages(node = document) {
   }
 }
 
+function checkCssImage(url) {
+  if (!/^https?:/i.test(url)) return;
+  if (NOT_A_PHOTO.test(new URL(url).pathname)) return;
+  cssImages.add(url);
+  checkUrl(url);
+}
+
+/**
+ * Check the images that CSS has loaded. The browser reports them as they load,
+ * whichever element, pseudo-element or state (e.g. hover) they are for.
+ */
+export function onResources(list, observer, options) {
+  for (const { initiatorType, name } of list.getEntries()) {
+    if (initiatorType === "css") checkCssImage(name);
+  }
+  // The browser keeps only the first 250 or so files loaded before this script
+  if (options?.droppedEntriesCount) scanBackgrounds();
+}
+
+/**
+ * Check the background images of all elements. Slower than onResources.
+ */
+function scanBackgrounds() {
+  for (const element of document.querySelectorAll("body, body *")) {
+    const { backgroundImage } = window.getComputedStyle(element);
+    for (const [, url] of backgroundImage.matchAll(/url\("?(.*?)"?\)/g)) {
+      checkCssImage(url);
+    }
+  }
+}
+
 /**
  * Check all images again, except those already found to have EXIF
  */
@@ -77,6 +114,7 @@ export function rescanImages() {
     if (!images.has(url)) checks.delete(url);
   }
   scanImages();
+  cssImages.forEach(checkUrl);
 }
 
 /**
@@ -153,6 +191,12 @@ document.addEventListener("load", onLoad, true);
 new MutationObserver(onMutation).observe(document.documentElement, {
   childList: true,
   subtree: true,
+});
+
+// Includes the files that loaded before this script
+new PerformanceObserver(onResources).observe({
+  type: "resource",
+  buffered: true,
 });
 
 // Going back to a page can restore it without running this script again, but
